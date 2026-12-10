@@ -86,37 +86,48 @@ check_and_install_tcpkill() {
     return 0
   fi
   
+  # tcpkill 只是可选的(没有它 gost 照常转发)。以前这里 apt 输出全丢、不设超时:
+  # 机器刚重启时系统自动更新占着 apt 锁、或 apt 弹交互提示,脚本就一直干等,客户端卡在「开始安装 GOST」(2026-12-10 车友反馈)。
+  # 现在:先说一声在干什么,不弹交互,每条命令最多等 PKG_WAIT 秒,装不上就跳过。
+  echo "🔧 安装 tcpkill(可选组件,最多等 $((PKG_WAIT * 2 / 60)) 分钟,装不上就跳过)..."
+  local TO=""
+  command -v timeout &> /dev/null && TO="timeout -k 10 $PKG_WAIT"
   case $DISTRO in
     ubuntu|debian)
-      $SUDO_CMD apt update &> /dev/null
-      $SUDO_CMD apt install -y dsniff &> /dev/null
+      $SUDO_CMD $TO env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get update < /dev/null &> /dev/null
+      $SUDO_CMD $TO env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get install -y -o DPkg::Lock::Timeout=60 -o Dpkg::Options::=--force-confold dsniff < /dev/null &> /dev/null
       ;;
     centos|rhel|fedora)
       if command -v dnf &> /dev/null; then
-        $SUDO_CMD dnf install -y dsniff &> /dev/null
+        $SUDO_CMD $TO dnf install -y dsniff < /dev/null &> /dev/null
       elif command -v yum &> /dev/null; then
-        $SUDO_CMD yum install -y dsniff &> /dev/null
+        $SUDO_CMD $TO yum install -y dsniff < /dev/null &> /dev/null
       fi
       ;;
     alpine)
-      $SUDO_CMD apk add --no-cache dsniff &> /dev/null
+      $SUDO_CMD $TO apk add --no-cache dsniff < /dev/null &> /dev/null
       ;;
     arch|manjaro)
-      $SUDO_CMD pacman -S --noconfirm dsniff &> /dev/null
+      $SUDO_CMD $TO pacman -S --noconfirm dsniff < /dev/null &> /dev/null
       ;;
     opensuse*|sles)
-      $SUDO_CMD zypper install -y dsniff &> /dev/null
+      $SUDO_CMD $TO zypper --non-interactive install -y dsniff < /dev/null &> /dev/null
       ;;
     gentoo)
-      $SUDO_CMD emerge --ask=n net-analyzer/dsniff &> /dev/null
+      $SUDO_CMD $TO emerge --ask=n net-analyzer/dsniff < /dev/null &> /dev/null
       ;;
     void)
-      $SUDO_CMD xbps-install -Sy dsniff &> /dev/null
+      $SUDO_CMD $TO xbps-install -Sy dsniff < /dev/null &> /dev/null
       ;;
   esac
-  
+  if command -v tcpkill &> /dev/null; then
+    echo "✅ tcpkill 已装好"
+  else
+    echo "⚠️ tcpkill 没装上(不影响转发),跳过"
+  fi
   return 0
 }
+PKG_WAIT=90
 
 
 # 获取用户输入的配置参数
